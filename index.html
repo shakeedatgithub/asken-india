@@ -1,0 +1,415 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Asken India</title>
+<link rel="manifest" href="/manifest.json">
+<meta name="theme-color" content="#1f6b4a">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<script>
+(function(){
+  const toB64=f=>new Promise((res,rej)=>{const img=new Image(),u=URL.createObjectURL(f);img.onload=()=>{const s=Math.min(1,1024/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=img.width*s;c.height=img.height*s;c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(u);res(c.toDataURL('image/jpeg',0.8).split(',')[1]);};img.onerror=rej;img.src=u;});
+  async function call(prompt,opts,json){
+    const images=opts&&opts.images?await Promise.all(opts.images.map(toB64)):[];
+    const r=await fetch('/api/ai',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt,images,json})});
+    if(!r.ok)throw new Error('ai');
+    return r.json();
+  }
+  const sample=(input,opts)=>call(input,opts,false);
+  sample.json=async(input,opts)=>{const r=await call(input,opts,true);return JSON.parse(r.text.replace(/```json|```/g,'').trim());};
+  window.claude={use:async n=>n==='sample'?sample:null};
+  if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}));
+})();
+</script>
+
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700;800&display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<script src="https://cdn.jsdelivr.net/npm/react@18.3.1/umd/react.production.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/htm@3.1.1/dist/htm.umd.js"></script>
+<style>
+:root{--bg:#f7f5ee;--card:#fffdf8;--ink:#23352c;--muted:#6f7d73;--leaf:#1f6b4a;--leaf-soft:#dcefe4;--turmeric:#f2a81d;--turmeric-soft:#fdf0cf;--chili:#d6452d;--line:#e8e3d3;--track:#ece7d6}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#121a15;--card:#1b2620;--ink:#eef3ec;--muted:#9fb0a5;--leaf:#5fcf99;--leaf-soft:#233a2e;--turmeric:#f6b93b;--turmeric-soft:#3a3020;--chili:#ff7a5c;--line:#2c3a32;--track:#2a352e}}
+:root[data-theme="dark"]{--bg:#121a15;--card:#1b2620;--ink:#eef3ec;--muted:#9fb0a5;--leaf:#5fcf99;--leaf-soft:#233a2e;--turmeric:#f6b93b;--turmeric-soft:#3a3020;--chili:#ff7a5c;--line:#2c3a32;--track:#2a352e}
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light dark}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font-family:'Bricolage Grotesque',system-ui,-apple-system,'Segoe UI',sans-serif;-webkit-tap-highlight-color:transparent}
+.card{background:var(--card);border:1px solid var(--line);border-radius:22px}
+.muted{color:var(--muted)}
+.chip{border:1.5px solid var(--line);background:var(--card);border-radius:16px;transition:all .15s}
+.chip.on{border-color:var(--leaf);background:var(--leaf-soft)}
+.btn{background:var(--leaf);color:#fff;border-radius:16px;font-weight:700}
+:root[data-theme="dark"] .btn,:root:not([data-theme="light"]) .btn{color:#0e1a13}
+.ring{transition:stroke-dashoffset .8s cubic-bezier(.3,.7,.2,1)}
+.bar{transition:width .6s cubic-bezier(.3,.7,.2,1)}
+.scan{position:absolute;left:8%;right:8%;height:3px;border-radius:3px;background:var(--turmeric);box-shadow:0 0 14px var(--turmeric);animation:sweep 1.1s ease-in-out infinite}
+@keyframes sweep{0%{top:12%}50%{top:84%}100%{top:12%}}
+input[type=range]{width:100%;accent-color:var(--leaf)}
+@media (prefers-reduced-motion:reduce){.scan{animation:none;top:50%}.ring,.bar{transition:none}}
+</style>
+</head>
+<body>
+<div id="root" class="h-full"></div>
+<script>
+const html = htm.bind(React.createElement);
+const { useState } = React;
+
+const MEALS = [
+  { id: 'dosa', emoji: '🥞', label: 'Dosa and Idli', data: {
+    items: [
+      { name: 'Plain/Sada Dosa (large, ~10-inch, crisp, with oil)', portion: '1 piece (~90 g)', calories: 170 },
+      { name: 'Idli', portion: '3 pieces (~50 g each)', calories: 175 },
+      { name: 'Sambar (with drumstick, carrot, dal)', portion: '1 katori (~150 ml)', calories: 85 },
+      { name: 'Coconut chutney (with tempering)', portion: '1 small katori (~40 g)', calories: 85 },
+      { name: 'Green chutney / coriander-coconut (with tempering)', portion: '1 small katori (~40 g)', calories: 70 },
+      { name: 'Tomato-onion chutney (with gingelly oil)', portion: '2 small katori (~40 g each)', calories: 110 }
+    ],
+    total_calories: 695, protein_g: 19, carbs_g: 108, fats_g: 21, health_score: 6,
+    coach_tip: 'Add a bowl of fresh curd or a boiled egg on the side to boost protein and keep you full longer.' } },
+  { id: 'paneer', emoji: '🫓', label: 'Chapati-Paneer', data: {
+    items: [
+      { name: 'Chapati (with a little ghee)', portion: '2 pieces (~40 g each)', calories: 210 },
+      { name: 'Paneer butter masala (oil, cream, gravy)', portion: '1 katori (~150 g)', calories: 280 },
+      { name: 'Onion-cucumber kachumber', portion: '1 small katori (~50 g)', calories: 25 }
+    ],
+    total_calories: 515, protein_g: 22, carbs_g: 50, fats_g: 24, health_score: 7,
+    coach_tip: 'Pair it with a katori of dal or a bowl of curd to add fibre and round out the protein.' } },
+  { id: 'biryani', emoji: '🍛', label: 'Chicken Biryani', data: {
+    items: [
+      { name: 'Biryani rice (with ghee and oil)', portion: '1.5 katori (~250 g)', calories: 430 },
+      { name: 'Chicken pieces (bone-in, masala-coated)', portion: '2 pieces (~120 g)', calories: 230 },
+      { name: 'Onion raita', portion: '1 small katori (~80 g)', calories: 60 }
+    ],
+    total_calories: 720, protein_g: 34, carbs_g: 84, fats_g: 27, health_score: 5,
+    coach_tip: 'Load up on cucumber salad and an extra katori of raita, and keep the rice to one plate.' } }
+];
+
+const scoreColor = s => s >= 7 ? 'var(--leaf)' : s >= 5 ? 'var(--turmeric)' : 'var(--chili)';
+const nowTime = () => new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+
+function Ring({ size, stroke, pct, color, className }) {
+  const r = (size - stroke) / 2, c = 2 * Math.PI * r, p = Math.min(Math.max(pct, 0), 1);
+  return html`<svg width=${size} height=${size} class=${'absolute ' + (className || '')} style=${{ transform: 'rotate(-90deg)' }}>
+    <circle cx=${size / 2} cy=${size / 2} r=${r} fill="none" stroke="var(--track)" stroke-width=${stroke}/>
+    <circle class="ring" cx=${size / 2} cy=${size / 2} r=${r} fill="none" stroke=${color} stroke-width=${stroke} stroke-linecap="round"
+      stroke-dasharray=${c} stroke-dashoffset=${c * (1 - p)}/>
+  </svg>`;
+}
+
+function Progress({ log, goals, burn = 0 }) {
+  const kcal = log.reduce((a, m) => a + m.data.total_calories, 0);
+  const prot = log.reduce((a, m) => a + m.data.protein_g, 0);
+  const left = goals.cal - kcal + burn;
+  return html`<div class="card p-5 flex items-center gap-5">
+    <div class="relative shrink-0" style=${{ width: 150, height: 150 }}>
+      <${Ring} size=${150} stroke=${14} pct=${kcal / goals.cal} color="var(--leaf)" className="left-0 top-0"/>
+      <${Ring} size=${106} stroke=${12} pct=${prot / goals.pro} color="var(--turmeric)" className="left-[22px] top-[22px]"/>
+      <div class="absolute inset-0 flex flex-col items-center justify-center">
+        <div class="text-2xl font-extrabold leading-none">${kcal}</div>
+        <div class="text-xs muted mt-1">of ${goals.cal} kcal</div>
+      </div>
+    </div>
+    <div class="flex-1 min-w-0 space-y-3">
+      <div>
+        <div class="flex items-center gap-2 text-sm"><span class="w-2.5 h-2.5 rounded-full" style=${{ background: 'var(--leaf)' }}></span>Calories</div>
+        <div class="font-bold">${left >= 0 ? left + ' kcal left' : -left + ' kcal over'}</div>${burn ? html`<div class='text-xs muted'>includes ${burn} burned</div>` : ''}
+      </div>
+      <div>
+        <div class="flex items-center gap-2 text-sm"><span class="w-2.5 h-2.5 rounded-full" style=${{ background: 'var(--turmeric)' }}></span>Protein</div>
+        <div class="font-bold">${prot} / ${goals.pro} g</div>
+      </div>
+    </div>
+  </div>`;
+}
+
+function MacroBar({ label, g, kcalShare, color }) {
+  return html`<div>
+    <div class="flex justify-between text-sm mb-1"><span class="font-medium">${label}</span><span class="muted">${g} g · ${Math.round(kcalShare * 100)}% of kcal</span></div>
+    <div class="h-2.5 rounded-full overflow-hidden" style=${{ background: 'var(--track)' }}>
+      <div class="bar h-full rounded-full" style=${{ width: Math.max(kcalShare * 100, 3) + '%', background: color }}></div>
+    </div>
+  </div>`;
+}
+
+function MealCard({ meal, onAdd, added }) {
+  const d = meal.data;
+  const tot = (d.protein_g * 4 + d.carbs_g * 4 + d.fats_g * 9) || 1;
+  return html`<div class="card p-5 space-y-5">
+    <div class="flex items-start justify-between gap-3">
+      <div>
+        <div class="text-sm muted">${meal.emoji} ${meal.label}</div>
+        <div class="text-4xl font-extrabold leading-tight">${d.total_calories}<span class="text-base font-medium muted"> kcal</span></div>
+      </div>
+      <div class="text-center">
+        <div class="w-14 h-14 rounded-full flex items-center justify-center text-xl font-extrabold" style=${{ border: '5px solid ' + scoreColor(d.health_score) }}>${d.health_score}</div>
+        <div class="text-xs muted mt-1">health score</div>
+      </div>
+    </div>
+    <div class="space-y-3">
+      <${MacroBar} label="Protein" g=${d.protein_g} kcalShare=${d.protein_g * 4 / tot} color="var(--turmeric)"/>
+      <${MacroBar} label="Carbs" g=${d.carbs_g} kcalShare=${d.carbs_g * 4 / tot} color="var(--leaf)"/>
+      <${MacroBar} label="Fats" g=${d.fats_g} kcalShare=${d.fats_g * 9 / tot} color="var(--chili)"/>
+    </div>
+    <div>
+      <div class="font-bold mb-2">On your plate</div>
+      <div class="divide-y" style=${{ borderColor: 'var(--line)' }}>
+        ${d.items.map(it => html`<div key=${it.name} class="py-2.5 flex justify-between gap-3" style=${{ borderColor: 'var(--line)' }}>
+          <div class="min-w-0"><div class="text-sm font-medium">${it.name}</div><div class="text-xs muted">${it.portion}</div></div>
+          <div class="text-sm font-bold shrink-0">${it.calories}</div>
+        </div>`)}
+      </div>
+    </div>
+    <div class="rounded-2xl p-4 flex gap-3" style=${{ background: 'var(--turmeric-soft)' }}>
+      <div class="text-xl">💡</div>
+      <div><div class="font-bold text-sm">Coach tip</div><div class="text-sm">${d.coach_tip}</div></div>
+    </div>
+    <button onClick=${onAdd} disabled=${added} class="btn w-full py-3.5 text-base" style=${{ opacity: added ? .6 : 1 }}>${added ? 'Added to log ✓' : 'Add to today’s log'}</button>
+  </div>`;
+}
+
+function Home({ log, goals, addMeal, burn }) {
+  const [sel, setSel] = useState(null);
+  const [busy, setBusy] = useState(null);
+  const [added, setAdded] = useState(false);
+  const [q, setQ] = useState('');
+  const [custom, setCustom] = useState(null);
+  const [err, setErr] = useState('');
+  const OTHER = { id: 'other', emoji: '🍽️', label: 'Other foods' };
+  const pick = id => {
+    if (busy) return;
+    setSel(null); setAdded(false); setErr('');
+    if (id === 'other') { setSel('other'); return; }
+    setBusy(id);
+    setTimeout(() => { setBusy(null); setSel(id); }, 1100);
+  };
+  const num = v => Math.max(0, Math.round(Number(v) || 0));
+  const analyze = async (file) => {
+    const text = q.trim();
+    if ((!text && !file) || busy) return;
+    setErr(''); setCustom(null); setAdded(false); setBusy('other');
+    try {
+      const sample = window.claude ? await window.claude.use('sample') : null;
+      if (!sample) { setErr('Food estimates are not available in this view. Try the preset meals.'); return; }
+      const d = await sample.json('You are an expert Indian clinical nutritionist. Estimate this meal using realistic home-style portions (katori, pieces, grams) and account for hidden cooking oil, ghee or coconut. Return ONLY JSON with keys: items (list of {name, portion, calories}), total_calories, protein_g, carbs_g, fats_g (all numbers), nutrients (list of 10 numbers in this order: fibre g, sodium mg, calcium mg, iron mg, vitamin C mg, vitamin B12 mcg, vitamin D IU, potassium mg, zinc mg, folate mcg), health_score (1-10), coach_tip (one short, friendly sentence suggesting a simple Indian addition like curd, dal or cucumber). ' + (file ? 'Identify every Indian food item in the attached meal photo and estimate each portion.' : 'Meal: ' + text), file ? { images: [file] } : undefined);
+      if (!d || !Array.isArray(d.items) || !d.items.length) throw new Error('bad');
+      const data = {
+        items: d.items.slice(0, 10).map(i => ({ name: String(i.name), portion: String(i.portion || ''), calories: num(i.calories) })),
+        total_calories: num(d.total_calories), protein_g: num(d.protein_g), carbs_g: num(d.carbs_g), fats_g: num(d.fats_g),
+        health_score: Math.min(10, Math.max(1, num(d.health_score) || 5)), coach_tip: String(d.coach_tip || '')
+      };
+      setCustom({ id: 'other', emoji: '🍽️', label: !text ? 'Photo meal' : text.length > 28 ? text.slice(0, 26) + '…' : text, data, nut: Array.from({ length: 10 }, (_, i) => Math.max(0, Number(d.nutrients && d.nutrients[i]) || 0)) });
+    } catch (e) {
+      setErr('Could not estimate that. Check the dish name and try again.');
+    } finally { setBusy(null); }
+  };
+  const cur = busy || sel;
+  const meal = cur === 'other' ? OTHER : MEALS.find(m => m.id === cur);
+  const shown = sel === 'other' ? custom : MEALS.find(m => m.id === sel);
+  const hour = new Date().getHours();
+  const greet = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+  return html`<div class="space-y-5">
+    <div>
+      <div class="text-3xl font-extrabold leading-tight">${greet}</div>
+      <div class="muted">Every plate you log gets you closer to today’s goal.</div>
+    </div>
+    <${Progress} log=${log} goals=${goals} burn=${burn}/>
+    <${Advice} log=${log} goals=${goals} burn=${burn}/>
+    <${AiCoach} log=${log} goals=${goals} burn=${burn}/>
+    <div>
+      <div class="text-xl font-bold mb-1">Meal scanner</div>
+      <div class="text-sm muted mb-3">Tap a meal to simulate a photo scan.</div>
+      <div class="relative rounded-3xl overflow-hidden flex items-center justify-center" style=${{ height: 130, background: 'var(--leaf-soft)', border: '1px solid var(--line)' }}>
+        <div class="text-6xl">${meal ? meal.emoji : '📷'}</div>
+        ${busy && html`<div class="scan"></div>`}
+        <div class="absolute bottom-2 text-xs muted">${busy ? 'Reading portions, oil and ghee…' : sel === 'other' ? 'Describe any dish below' : sel ? 'Scan complete' : 'Point at a plate'}</div>
+      </div>
+      <div class="grid grid-cols-4 gap-2 mt-3">
+        ${[...MEALS, OTHER].map(m => html`<button key=${m.id} onClick=${() => pick(m.id)} class=${'chip py-3 px-1 text-center ' + ((sel || busy) === m.id ? 'on' : '')}>
+          <div class="text-2xl">${m.emoji}</div><div class="text-xs font-bold mt-1 leading-tight">${m.label}</div>
+        </button>`)}
+      </div>
+    </div>
+    ${(sel === 'other' || busy === 'other') && html`<div class="card p-4 space-y-3">
+      <div class="font-bold">What did you eat?</div>
+      <div class="text-sm muted">Type any dish and amount, like “2 medu vada with sambar” or “1 plate pani puri”.</div>
+      <div class="flex gap-2">
+        <input value=${q} onInput=${e => setQ(e.target.value)} onKeyDown=${e => e.key === 'Enter' && analyze()} placeholder="e.g. 2 parotta with chicken kurma" class="flex-1 min-w-0 px-4 py-3 rounded-2xl text-sm" style=${{ background: 'var(--bg)', border: '1.5px solid var(--line)', color: 'var(--ink)' }}/>
+        <button onClick=${() => analyze()} disabled=${!!busy} class="btn px-5">${busy === 'other' ? '…' : 'Estimate'}</button>
+      </div>
+      <label class='chip flex items-center justify-center gap-2 py-3 text-sm font-bold cursor-pointer'>📷 Scan a photo of your plate<input type='file' accept='image/*' class='hidden' onChange=${e => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) analyze(f); }}/></label>
+      ${err && html`<div class="text-sm" style=${{ color: 'var(--chili)' }}>${err}</div>`}
+    </div>`}
+    ${shown && !busy && html`<${MealCard} meal=${shown} added=${added} onAdd=${() => { addMeal(shown); setAdded(true); }}/>`}
+  </div>`;
+}
+
+function Log({ log, goals, remove, goHome }) {
+  const kcal = log.reduce((a, m) => a + m.data.total_calories, 0);
+  const prot = log.reduce((a, m) => a + m.data.protein_g, 0);
+  return html`<div class="space-y-5">
+    <div><div class="text-3xl font-extrabold">Today’s log</div>
+      <div class="muted">${log.length} ${log.length === 1 ? 'meal' : 'meals'} · ${kcal} kcal · ${prot} g protein</div></div>
+    ${log.length === 0 ? html`<div class="card p-8 text-center space-y-3">
+        <div class="text-5xl">🍽️</div><div class="font-bold">Nothing logged yet</div>
+        <div class="text-sm muted">Scan a meal on Home and add it here.</div>
+        <button onClick=${goHome} class="btn px-6 py-3">Scan a meal</button></div>`
+    : html`<div class="space-y-3">${log.map(m => html`<div key=${m.uid} class="card p-4 flex items-center gap-4">
+        <div class="text-3xl">${m.emoji}</div>
+        <div class="flex-1 min-w-0"><div class="font-bold">${m.label}</div><div class="text-xs muted">${m.time} · ${m.data.protein_g} g protein · score ${m.data.health_score}/10</div></div>
+        <div class="text-right"><div class="font-extrabold">${m.data.total_calories}</div><div class="text-xs muted">kcal</div></div>
+        <button aria-label="Remove meal" onClick=${() => remove(m.uid)} class="w-8 h-8 rounded-full muted text-lg" style=${{ background: 'var(--track)' }}>×</button>
+      </div>`)}</div>`}
+  </div>`;
+}
+
+function Stepper({ label, value, set, min, max, step, unit }) {
+  return html`<div class="card p-5 space-y-3">
+    <div class="flex items-center justify-between"><div class="font-bold">${label}</div>
+      <div class="flex items-center gap-3">
+        <button aria-label=${'Decrease ' + label} onClick=${() => set(Math.max(min, value - step))} class="chip w-9 h-9 text-xl">−</button>
+        <div class="w-24 text-center text-xl font-extrabold">${value}<span class="text-xs muted font-medium"> ${unit}</span></div>
+        <button aria-label=${'Increase ' + label} onClick=${() => set(Math.min(max, value + step))} class="chip w-9 h-9 text-xl">+</button>
+      </div></div>
+    <input type="range" aria-label=${label} min=${min} max=${max} step=${step} value=${value} onInput=${e => set(+e.target.value)}/>
+  </div>`;
+}
+
+function Profile({ goals, setGoals, sync, setSync }) {
+  return html`<div class="space-y-5">
+    <div><div class="text-3xl font-extrabold">Your goals</div><div class="muted">Set targets that feel doable. You can change them any day.</div></div>
+    <${Stepper} label="Daily calories" value=${goals.cal} set=${v => setGoals({ ...goals, cal: v })} min=${1200} max=${3000} step=${50} unit="kcal"/>
+    <${Stepper} label="Daily protein" value=${goals.pro} set=${v => setGoals({ ...goals, pro: v })} min=${30} max=${150} step=${5} unit="g"/>
+    <div class='card p-5 flex items-center gap-4'><div class='flex-1'><div class='font-bold'>Health Connect sync</div><div class='text-sm muted'>Import steps from your phone (demo: 6,420 steps).</div></div><button role='switch' aria-checked=${sync} aria-label='Health Connect sync' onClick=${() => setSync(!sync)} class='w-14 h-8 rounded-full relative' style=${{ background: sync ? 'var(--leaf)' : 'var(--track)' }}><span class='absolute top-1 w-6 h-6 rounded-full bg-white' style=${{ left: sync ? 28 : 4 }}></span></button></div>
+    <div class="rounded-2xl p-4 text-sm" style=${{ background: 'var(--leaf-soft)' }}>
+      Your protein goal covers about ${Math.round(goals.pro * 4 / goals.cal * 100)}% of your daily calories.
+    </div>
+    <div class='text-center space-y-2'><div class='text-xs muted'>Saved on this device. Meals, activity and water start fresh each day.</div><button onClick=${() => { try { localStorage.removeItem(KEY); } catch (e) {} location.reload(); }} class='chip px-5 py-2 text-sm font-bold'>Reset all data</button></div>
+  </div>`;
+}
+
+const TABS = [['home', '🏠', 'Home'], ['log', '📒', 'Log'], ['insights', '📊', 'Insights'], ['move', '🏃', 'Move'], ['profile', '👤', 'Profile']];
+const NUT = [['Fibre', 'g', 30], ['Sodium', 'mg', 2000], ['Calcium', 'mg', 1000], ['Iron', 'mg', 17], ['Vitamin C', 'mg', 80], ['Vitamin B12', 'µg', 2.4], ['Vitamin D', 'IU', 600], ['Potassium', 'mg', 3500], ['Zinc', 'mg', 12], ['Folate', 'µg', 300]];
+const NUTV = { dosa: [8, 1100, 140, 3.5, 12, 0.1, 0, 650, 2.2, 90], paneer: [6, 900, 380, 2.8, 14, 0.6, 12, 520, 2.4, 60], biryani: [4, 1300, 120, 3.2, 8, 0.9, 20, 650, 3.8, 45] };
+const nutOf = m => m.nut || NUTV[m.id] || [];
+const ACTS = [['Walking', '🚶', 3.5], ['Running', '🏃', 8.5], ['Cycling', '🚴', 7], ['Yoga / Surya Namaskar', '🧘', 3], ['Badminton', '🏸', 5.5], ['Cricket', '🏏', 5], ['Gym', '🏋️', 5], ['Dance / Zumba', '💃', 6]];
+const STEPS = 6420;
+
+function Advice({ log, goals, burn }) {
+  const sum = f => log.reduce((a, m) => a + f(m), 0);
+  const left = goals.cal + burn - sum(m => m.data.total_calories), proLeft = goals.pro - sum(m => m.data.protein_g), fib = sum(m => nutOf(m)[0] || 0);
+  const tip = !log.length ? 'Start with a protein-rich breakfast like moong dal chilla, eggs or paneer bhurji.'
+    : left < 0 ? 'You are ' + (-left) + ' kcal over today. Keep dinner light with roti, sabzi and a salad.'
+    : proLeft > 20 ? 'You are ' + proLeft + ' g short on protein. Add curd, dal, sprouts, eggs or paneer to your next meal.'
+    : fib < 15 ? 'Fibre is low today. Add a sabzi, a salad or a fruit like guava.'
+    : 'Nicely balanced today. Keep sipping water and take a short walk after dinner.';
+  return html`<div class='rounded-2xl p-4 flex gap-3' style=${{ background: 'var(--turmeric-soft)' }}><div class='text-xl'>🥗</div><div><div class='font-bold text-sm'>Daily meal advice</div><div class='text-sm'>${tip}</div></div></div>`;
+}
+
+function Insights({ log, goals, weights, setWeights, water, setWater, sleep, setSleep }) {
+  const [w, setW] = useState('');
+  const sum = f => log.reduce((a, m) => a + f(m), 0);
+  const rows = [
+    ['Calories', 'kcal', sum(m => m.data.total_calories), goals.cal],
+    ['Protein', 'g', sum(m => m.data.protein_g), goals.pro],
+    ['Fat', 'g', sum(m => m.data.fats_g), Math.round(goals.cal * .3 / 9)],
+    ['Carbs', 'g', sum(m => m.data.carbs_g), Math.round(goals.cal * .55 / 4)],
+    ...NUT.map(([n, u, t], i) => [n, u, sum(m => nutOf(m)[i] || 0), t])
+  ];
+  const pts = weights.slice(-7), last = weights[weights.length - 1];
+  const lo = Math.min(...pts) - .5, hi = Math.max(...pts) + .5;
+  const xy = pts.map((v, i) => [10 + i * (280 / Math.max(pts.length - 1, 1)), 70 - (v - lo) / (hi - lo) * 60]);
+  const diff = (last - pts[0]).toFixed(1);
+  const addW = () => { const v = parseFloat(w); if (v > 25 && v < 250) { setWeights([...weights, v]); setW(''); } };
+  return html`<div class='space-y-5'>
+    <div><div class='text-3xl font-extrabold'>Insights</div><div class='muted'>14 nutrients, weight and daily habits.</div></div>
+    <div class='card p-5 space-y-3'><div class='font-bold'>Today’s 14 nutrients</div>
+      ${rows.map(([n, u, v, t]) => { const p = v / t; return html`<div key=${n}>
+        <div class='flex justify-between text-sm mb-1'><span class='font-medium'>${n}</span><span class='muted'>${Math.round(v * 10) / 10} / ${t} ${u}</span></div>
+        <div class='h-2 rounded-full overflow-hidden' style=${{ background: 'var(--track)' }}><div class='bar h-full rounded-full' style=${{ width: Math.min(p, 1) * 100 + '%', background: n === 'Sodium' && p > 1 ? 'var(--chili)' : p < .5 ? 'var(--turmeric)' : 'var(--leaf)' }}></div></div></div>`; })}
+      <div class='text-xs muted'>Estimates against general adult targets. Sodium is a limit, not a goal.</div></div>
+    <div class='card p-5 space-y-3'>
+      <div class='flex justify-between items-end'><div><div class='font-bold'>Weight</div><div class='text-3xl font-extrabold'>${last}<span class='text-sm muted font-medium'> kg</span></div></div><div class='text-sm muted'>${diff > 0 ? '+' : ''}${diff} kg over ${pts.length} logs</div></div>
+      <svg viewBox='0 0 300 80' class='w-full'><polyline fill='none' stroke='var(--leaf)' stroke-width='3' stroke-linejoin='round' points=${xy.map(p => p.join(',')).join(' ')}/>${xy.map((p, i) => html`<circle key=${i} cx=${p[0]} cy=${p[1]} r='4' fill='var(--leaf)'/>`)}</svg>
+      <div class='flex gap-2'><input type='number' inputmode='decimal' step='0.1' value=${w} onInput=${e => setW(e.target.value)} placeholder='Today in kg' class='flex-1 min-w-0 px-4 py-3 rounded-2xl text-sm' style=${{ background: 'var(--bg)', border: '1.5px solid var(--line)', color: 'var(--ink)' }}/><button onClick=${addW} class='btn px-5'>Log</button></div>
+    </div>
+    <${Stepper} label='Water (glasses)' value=${water} set=${setWater} min=${0} max=${12} step=${1} unit='💧'/>
+    <${Stepper} label='Sleep' value=${sleep} set=${setSleep} min=${0} max=${12} step=${0.5} unit='hrs'/>
+  </div>`;
+}
+
+function Move({ acts, setActs, kg, sync }) {
+  const [a, setA] = useState(0), [min, setMin] = useState(30);
+  const kcal = Math.round(ACTS[a][2] * kg * min / 60);
+  return html`<div class='space-y-5'>
+    <div><div class='text-3xl font-extrabold'>Move</div><div class='muted'>Log activity and see the calories you burn.</div></div>
+    <div class='card p-4 flex items-center gap-3'><div class='text-3xl'>👣</div><div class='flex-1'><div class='font-bold'>${sync ? STEPS.toLocaleString('en-IN') + ' steps' : 'Steps not synced'}</div><div class='text-xs muted'>${sync ? '~' + Math.round(STEPS * .04) + ' kcal via Health Connect' : 'Turn on Health Connect sync in Profile'}</div></div></div>
+    <div class='grid grid-cols-4 gap-2'>${ACTS.map(([n, ic], i) => html`<button key=${n} onClick=${() => setA(i)} class=${'chip py-2 px-1 text-center ' + (a === i ? 'on' : '')}><div class='text-2xl'>${ic}</div><div class='text-xs font-bold leading-tight mt-1'>${n}</div></button>`)}</div>
+    <${Stepper} label='Duration' value=${min} set=${setMin} min=${10} max=${180} step=${10} unit='min'/>
+    <button onClick=${() => setActs([...acts, { uid: Date.now(), name: ACTS[a][0], ic: ACTS[a][1], min, kcal }])} class='btn w-full py-3.5'>Log ${kcal} kcal burned</button>
+    ${acts.map(x => html`<div key=${x.uid} class='card p-4 flex items-center gap-4'><div class='text-3xl'>${x.ic}</div><div class='flex-1'><div class='font-bold'>${x.name}</div><div class='text-xs muted'>${x.min} min</div></div><div class='font-extrabold'>${x.kcal} kcal</div><button aria-label='Remove activity' onClick=${() => setActs(acts.filter(y => y.uid !== x.uid))} class='w-8 h-8 rounded-full muted text-lg' style=${{ background: 'var(--track)' }}>×</button></div>`)}
+  </div>`;
+}
+
+function AiCoach({ log, goals, burn }) {
+  const [txt, setTxt] = useState(''), [busy, setBusy] = useState(false);
+  const ask = async () => {
+    setBusy(true); setTxt('');
+    try {
+      const sample = window.claude ? await window.claude.use('sample') : null;
+      if (!sample) { setTxt('AI coach is not available in this view.'); return; }
+      const eaten = log.reduce((a, m) => a + m.data.total_calories, 0), pro = log.reduce((a, m) => a + m.data.protein_g, 0);
+      const r = await sample('You are a friendly nutrition coach for Indian users, not a doctor. Goal: ' + goals.cal + ' kcal and ' + goals.pro + ' g protein. So far today: ' + eaten + ' kcal, ' + pro + ' g protein, ' + burn + ' kcal burned. Meals: ' + (log.map(m => m.label).join(', ') || 'none yet') + '. Give 3 short, practical tips for the rest of the day using common Indian foods. Under 70 words, plain text, no markdown.', { cache: false });
+      setTxt(r.text);
+    } catch (e) { setTxt('Could not reach the AI coach. Try again.'); } finally { setBusy(false); }
+  };
+  return html`<div class='card p-4 space-y-3'><div class='flex items-center justify-between gap-3'><div><div class='font-bold'>AI coach</div><div class='text-xs muted'>Tips based on today’s log</div></div><button onClick=${ask} disabled=${busy} class='btn px-4 py-2 text-sm'>${busy ? 'Thinking…' : 'Ask coach'}</button></div>${txt && html`<div class='text-sm whitespace-pre-line'>${txt}</div>`}</div>`;
+}
+
+const KEY = 'asken-india-v1';
+const today = () => new Date().toDateString();
+const loadSaved = () => {
+  try {
+    const s = JSON.parse(localStorage.getItem(KEY) || 'null');
+    if (s && s.goals && Array.isArray(s.weights)) { if (s.date !== today()) { s.log = []; s.acts = []; s.water = 0; } return s; }
+  } catch (e) {}
+  return null;
+};
+
+function App() {
+  const [tab, setTab] = useState('home');
+  const [saved] = useState(loadSaved);
+  const [goals, setGoals] = useState(saved ? saved.goals : { cal: 1800, pro: 70 });
+  const [log, setLog] = useState(saved ? saved.log || [] : [{ ...MEALS[0], uid: 1, time: '8:30 AM' }]);
+  const addMeal = m => setLog(l => [...l, { ...m, uid: Date.now(), time: nowTime() }]);
+  const remove = uid => setLog(l => l.filter(m => m.uid !== uid));
+  const [weights, setWeights] = useState(saved ? saved.weights : [74.2, 73.9, 73.8, 73.5, 73.6, 73.2]);
+  const [water, setWater] = useState(saved ? saved.water || 0 : 3), [sleep, setSleep] = useState(saved ? saved.sleep || 7 : 7);
+  const [acts, setActs] = useState(saved ? saved.acts || [] : []), [sync, setSync] = useState(saved ? !!saved.sync : false);
+  React.useEffect(() => {
+    try { localStorage.setItem(KEY, JSON.stringify({ date: today(), goals, log, weights, water, sleep, acts, sync })); } catch (e) {}
+  }, [goals, log, weights, water, sleep, acts, sync]);
+  const burn = acts.reduce((s, x) => s + x.kcal, 0) + (sync ? Math.round(STEPS * .04) : 0);
+  const tabs = [['home', '🏠', 'Home'], ['log', '📒', 'Log'], ['profile', '👤', 'Profile']];
+  return html`<div class="h-full max-w-md mx-auto flex flex-col">
+    <main class="flex-1 overflow-y-auto px-5 pt-5 pb-6">
+      <div class="flex items-center gap-2 mb-5"><div class="w-8 h-8 rounded-xl flex items-center justify-center font-extrabold" style=${{ background: 'var(--turmeric)', color: '#23352c' }}>A</div><div class="font-extrabold text-lg">Asken India</div></div>
+      ${tab === 'home' && html`<${Home} log=${log} goals=${goals} addMeal=${addMeal} burn=${burn}/>`}
+      ${tab === 'insights' && html`<${Insights} log=${log} goals=${goals} weights=${weights} setWeights=${setWeights} water=${water} setWater=${setWater} sleep=${sleep} setSleep=${setSleep}/>`}
+      ${tab === 'move' && html`<${Move} acts=${acts} setActs=${setActs} kg=${weights[weights.length - 1]} sync=${sync}/>`}
+      ${tab === 'log' && html`<${Log} log=${log} goals=${goals} remove=${remove} goHome=${() => setTab('home')}/>`}
+      ${tab === 'profile' && html`<${Profile} goals=${goals} setGoals=${setGoals} sync=${sync} setSync=${setSync}/>`}
+      <div class='mt-6 text-xs text-center muted'>Estimates only. Not medical advice.</div>
+    </main>
+    <nav class="grid grid-cols-5 shrink-0 px-1 py-2" style=${{ background: 'var(--card)', borderTop: '1px solid var(--line)' }}>
+      ${TABS.map(([id, ic, name]) => html`<button key=${id} onClick=${() => setTab(id)} aria-current=${tab === id ? 'page' : undefined}
+        class="flex flex-col items-center py-1.5 rounded-2xl" style=${{ background: tab === id ? 'var(--leaf-soft)' : 'transparent', color: tab === id ? 'var(--leaf)' : 'var(--muted)' }}>
+        <span class="text-xl">${ic}</span><span class="text-xs font-bold">${name}</span></button>`)}
+    </nav>
+  </div>`;
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(html`<${App}/>`);
+</script>
+</body>
+</html>
